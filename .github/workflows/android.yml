@@ -49,6 +49,8 @@ jobs:
         run: |
           sed -i 's/versionCode 1/versionCode 10/; s/versionName "1.0"/versionName "1.3.3"/' android/app/build.gradle
       - run: npx cap sync android
+      - name: Install native update notifications
+        run: python scripts/install-update-worker.py
       - name: Verify explicit approval
         id: approval
         run: |
