@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const VERSION='1.3.0',REPO='a7hmadsss12-netizen/MasroufiAndroid';
+const VERSION='1.3.1',REPO='a7hmadsss12-netizen/MasroufiAndroid';
 const BASE='https://github.com/'+REPO+'/releases/download/';
 const API='https://api.github.com/repos/'+REPO+'/releases/latest';
 const dialog=document.getElementById('updatesModal');
