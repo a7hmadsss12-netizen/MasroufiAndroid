@@ -64,18 +64,26 @@ jobs:
       - name: Build signed APK
         id: build
         env:
+          MASROUFI_SIGNING_BUNDLE: ${{ secrets.MASROUFI_SIGNING_BUNDLE }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           mkdir -p out
           chmod +x android/gradlew
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            KEYSTORE="$RUNNER_TEMP/masroufi-signing.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          if [ -n "$MASROUFI_SIGNING_BUNDLE" ] || [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            KEYSTORE="$RUNNER_TEMP/masroufi-signing.p12"
+            umask 077
+            if [ -n "$MASROUFI_SIGNING_BUNDLE" ]; then
+              python -c 'import os,json,base64,sys; d=json.loads(os.environ["MASROUFI_SIGNING_BUNDLE"]); open(sys.argv[1],"wb").write(base64.b64decode(d["keystore_b64"],validate=True))' "$KEYSTORE"
+              export MASROUFI_KEYPASS=$(python -c 'import os,json; print(json.loads(os.environ["MASROUFI_SIGNING_BUNDLE"])["password"])')
+            else
+              printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+              export MASROUFI_KEYPASS=android
+            fi
             trap 'rm -f "$KEYSTORE"' EXIT
             (cd android && ./gradlew assembleRelease --no-daemon)
             SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
             "$SDK_ROOT/build-tools/35.0.0/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-            "$SDK_ROOT/build-tools/35.0.0/apksigner" sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out out/Masroufi.apk "$RUNNER_TEMP/aligned.apk"
+            "$SDK_ROOT/build-tools/35.0.0/apksigner" sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey --ks-pass env:MASROUFI_KEYPASS --key-pass env:MASROUFI_KEYPASS --out out/Masroufi.apk "$RUNNER_TEMP/aligned.apk"
             "$SDK_ROOT/build-tools/35.0.0/apksigner" verify --print-certs out/Masroufi.apk
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
