@@ -23,3 +23,7 @@ drop policy if exists own_profile on public.profiles;
 create policy own_profile on public.profiles for all to authenticated using ((select auth.uid())=user_id) with check ((select auth.uid())=user_id);
 drop policy if exists own_transactions on public.transactions;
 create policy own_transactions on public.transactions for all to authenticated using ((select auth.uid())=user_id) with check ((select auth.uid())=user_id);
+
+-- 1.1.0: additive migration, preserves existing transactions.
+alter table public.transactions add column if not exists custom_name text not null default '' check (char_length(custom_name)<=80);
+alter table public.transactions add column if not exists icon text not null default '' check (char_length(icon)<=32);
