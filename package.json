@@ -1,0 +1,17 @@
+{
+  "name": "masroufi",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "android": "cap add android",
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/core": "7.4.4",
+    "@capacitor/android": "7.4.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.4.4",
+    "@capacitor/assets": "3.0.5"
+  }
+}
