@@ -13,3 +13,5 @@
 
 /* Restore the classic, fully visible transaction form. */
 .classic-entry #entryAmount{font-size:inherit;font-weight:inherit;padding:12px 14px;text-align:inherit;letter-spacing:normal}.classic-entry .entry-footer{position:static;padding:0;background:transparent}.classic-entry .primary{min-height:initial}
+
+.header-actions{display:flex;align-items:center;gap:8px}.updates-bell{position:relative}.update-dot{position:absolute;top:6px;right:6px;width:10px;height:10px;border-radius:50%;background:#f2a44d;border:2px solid var(--surface)}.update-dot[hidden]{display:none}.update-current{display:grid;gap:4px;background:var(--bg);border:1px solid var(--line);padding:14px;border-radius:14px}.update-current small{color:var(--muted)}.update-current b{font-size:20px}.update-available h2{margin:5px 0;font-size:23px}.update-notes{white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0}

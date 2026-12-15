@@ -8,8 +8,14 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-latest
+    outputs:
+      approved: ${{ steps.approval.outputs.approved }}
+      signed: ${{ steps.build.outputs.signed }}
+      version: ${{ steps.approval.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -29,7 +35,7 @@ jobs:
           SUPABASE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
         run: node -e 'if(process.env.SUPABASE_URL && process.env.SUPABASE_KEY) require("fs").writeFileSync("www/config.js", "window.MASROUFI_CONFIG="+JSON.stringify({url:process.env.SUPABASE_URL,key:process.env.SUPABASE_KEY})+";\n")'
       - run: npm install --no-audit --no-fund
-      - run: node --check www/app.js
+      - run: node --check www/app.js && node --check www/updates.js
       - name: Generate icon and splash artwork
         run: |
           sudo apt-get update -qq
@@ -41,18 +47,67 @@ jobs:
       - run: npx capacitor-assets generate --android --iconBackgroundColor '#102b29' --splashBackgroundColor '#102b29'
       - name: Set Android release version
         run: |
-          sed -i 's/versionCode 1/versionCode 6/; s/versionName "1.0"/versionName "1.2.3"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 7/; s/versionName "1.0"/versionName "1.3.0"/' android/app/build.gradle
       - run: npx cap sync android
-      - name: Optional stable signing key
+      - name: Verify explicit approval
+        id: approval
+        run: |
+          VERSION=$(node -p 'require("./release/approved.json").version || ""')
+          BUILD_VERSION=$(node -p 'require("./package.json").version')
+          echo "version=$BUILD_VERSION" >> "$GITHUB_OUTPUT"
+          SOURCE=$(node -p 'require("./release/approved.json").source_commit || ""')
+          if [ "$VERSION" = "$BUILD_VERSION" ] && [[ "$SOURCE" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$SOURCE^{commit}" 2>/dev/null && git diff --quiet "$SOURCE" HEAD -- . ':(exclude)release/approved.json'; then
+            echo "approved=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "approved=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build signed APK
+        id: build
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
+          mkdir -p out
+          chmod +x android/gradlew
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            mkdir -p ~/.android
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+            KEYSTORE="$RUNNER_TEMP/masroufi-signing.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+            trap 'rm -f "$KEYSTORE"' EXIT
+            (cd android && ./gradlew assembleRelease --no-daemon)
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            "$SDK_ROOT/build-tools/35.0.0/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+            "$SDK_ROOT/build-tools/35.0.0/apksigner" sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out out/Masroufi.apk "$RUNNER_TEMP/aligned.apk"
+            "$SDK_ROOT/build-tools/35.0.0/apksigner" verify --print-certs out/Masroufi.apk
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            (cd android && ./gradlew assembleDebug --no-daemon)
+            cp android/app/build/outputs/apk/debug/app-debug.apk out/Masroufi.apk
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No stable signing key. Test build only."
           fi
-      - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: Masroufi-Android
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: out/Masroufi.apk
+  publish:
+    needs: android
+    if: needs.android.outputs.approved == 'true' && needs.android.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Masroufi-Android
+          path: out
+      - name: Publish approved APK once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Version already published; no overwrite."
+            exit 0
+          fi
+          node -e 'process.stdout.write(require("./release/approved.json").notes || "تحديث معتمد")' > "$RUNNER_TEMP/notes.txt"
+          gh release create "v$VERSION" out/Masroufi.apk --target "$GITHUB_SHA" --title "مصروفي $VERSION" --notes-file "$RUNNER_TEMP/notes.txt" --latest
