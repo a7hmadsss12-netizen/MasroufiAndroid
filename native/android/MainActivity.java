@@ -9,8 +9,12 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends BridgeActivity {
     private static final int NOTIFY_PERMISSION=410;
+    private AppLock lock;
     @Override public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(MasroufiLockPlugin.class);
         super.onCreate(savedInstanceState);
+        lock=new AppLock(this,getBridge().getWebView());
+        lock.prepare();
         UpdateWorker.createChannel(this);
         Constraints network=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
         WorkManager.getInstance(this).enqueueUniquePeriodicWork("masroufi-update-periodic",
@@ -21,7 +25,11 @@ public class MainActivity extends BridgeActivity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY_PERMISSION);
         }
     }
-    @Override public void onResume(){super.onResume();checkUpdates();}
+    @Override public void onResume(){super.onResume();if(lock!=null)lock.resume();checkUpdates();}
+    @Override public void onPause(){if(lock!=null)lock.pause();super.onPause();}
+    @Override public void onStop(){if(lock!=null)lock.stop();super.onStop();}
+    @Override public void onDestroy(){if(lock!=null)lock.destroy();super.onDestroy();}
+    public void configureAppLock(){if(lock!=null)lock.configure();}
     private void checkUpdates(){
         WorkManager.getInstance(this).enqueueUniqueWork("masroufi-update-now",ExistingWorkPolicy.KEEP,
           new OneTimeWorkRequest.Builder(UpdateWorker.class).setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build());
