@@ -56,3 +56,126 @@ drop policy if exists own_transfer_insert on public.wallet_transfers;
 create policy own_transfer_insert on public.wallet_transfers for insert to authenticated with check ((select auth.uid())=user_id);
 create index if not exists wallet_transfers_user_date_idx on public.wallet_transfers(user_id,entry_date desc);
 notify pgrst, 'reload schema';
+
+-- Masroufi 1.5.0: idempotent offline edits, deletes, profile updates and recovery.
+-- Apply after migrations/1.4-wallet-transfers.sql.
+create table if not exists public.masroufi_sync_ops (
+ user_id uuid not null references auth.users(id) on delete cascade,
+ op_id uuid not null,
+ result jsonb not null,
+ created_at timestamptz not null default now(),
+ primary key(user_id,op_id)
+);
+alter table public.masroufi_sync_ops enable row level security;
+revoke all on public.masroufi_sync_ops from anon, authenticated;
+grant select,insert on public.masroufi_sync_ops to authenticated;
+drop policy if exists own_sync_read on public.masroufi_sync_ops;
+create policy own_sync_read on public.masroufi_sync_ops for select to authenticated using ((select auth.uid())=user_id);
+drop policy if exists own_sync_insert on public.masroufi_sync_ops;
+create policy own_sync_insert on public.masroufi_sync_ops for insert to authenticated with check ((select auth.uid())=user_id);
+
+-- Merge changes to distinct plan entries; refuse a conflict on the same entry.
+create or replace function public.masroufi_merge_plan(p_current jsonb,p_before jsonb,p_after jsonb)
+returns jsonb language plpgsql immutable security invoker set search_path='' as $$
+declare cur jsonb:=coalesce(p_current,'{}'); bef jsonb:=coalesce(p_before,'{}'); aft jsonb:=coalesce(p_after,'{}');
+ field text; ident text; old_item jsonb; new_item jsonb; current_item jsonb; arr jsonb;
+begin
+ foreach field in array array['wallets','debts','goals','recurring','favorites'] loop
+  if coalesce(bef->field,'[]'::jsonb)=coalesce(aft->field,'[]'::jsonb) then continue; end if;
+  if field='favorites' then
+   if coalesce(cur->field,'[]'::jsonb)<>coalesce(bef->field,'[]'::jsonb) and coalesce(cur->field,'[]'::jsonb)<>coalesce(aft->field,'[]'::jsonb) then raise exception 'plan conflict' using errcode='40001';end if;
+   cur:=jsonb_set(cur,array[field],coalesce(aft->field,'[]'::jsonb),true);continue;
+  end if;
+  arr:=coalesce(cur->field,'[]'::jsonb);
+  for ident in select distinct x->>'id' from jsonb_array_elements(coalesce(bef->field,'[]'::jsonb)||coalesce(aft->field,'[]'::jsonb)) x where x->>'id' is not null loop
+   select x into old_item from jsonb_array_elements(coalesce(bef->field,'[]'::jsonb)) x where x->>'id'=ident limit 1;
+   select x into new_item from jsonb_array_elements(coalesce(aft->field,'[]'::jsonb)) x where x->>'id'=ident limit 1;
+   if old_item is not distinct from new_item then continue;end if;
+   select x into current_item from jsonb_array_elements(arr) x where x->>'id'=ident limit 1;
+   if current_item is distinct from old_item and current_item is distinct from new_item then raise exception 'plan conflict' using errcode='40001';end if;
+   select coalesce(jsonb_agg(x),'[]'::jsonb) into arr from jsonb_array_elements(arr) x where x->>'id' is distinct from ident;
+   if new_item is not null then arr:=arr||jsonb_build_array(new_item);end if;
+  end loop;
+  cur:=jsonb_set(cur,array[field],arr,true);
+ end loop;
+ field:='budgets';
+ for ident in select distinct x from jsonb_object_keys(coalesce(bef->field,'{}'::jsonb)||coalesce(aft->field,'{}'::jsonb)) x loop
+  old_item:=bef->field->ident;new_item:=aft->field->ident;current_item:=cur->field->ident;
+  if old_item is not distinct from new_item then continue;end if;
+  if current_item is distinct from old_item and current_item is distinct from new_item then raise exception 'budget conflict' using errcode='40001';end if;
+  arr:=coalesce(cur->field,'{}'::jsonb);
+  if new_item is null then arr:=arr-ident;else arr:=jsonb_set(arr,array[ident],new_item,true);end if;
+  cur:=jsonb_set(cur,array[field],arr,true);
+ end loop;
+ return cur;
+end $$;
+revoke all on function public.masroufi_merge_plan(jsonb,jsonb,jsonb) from public,anon;
+grant execute on function public.masroufi_merge_plan(jsonb,jsonb,jsonb) to authenticated;
+
+create or replace function public.masroufi_apply_change(p_op uuid,p_kind text,p_data jsonb)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare uid uuid:=auth.uid(); output jsonb; current_row jsonb; before_row jsonb; after_row jsonb;
+ tx public.transactions%rowtype; profile public.profiles%rowtype; ident uuid; field text; val jsonb;
+ merged jsonb; restore_plan jsonb; entry jsonb; arr jsonb;
+begin
+ if uid is null or p_op is null then raise exception 'not authenticated' using errcode='42501';end if;
+ perform pg_advisory_xact_lock(hashtextextended(uid::text,0));
+ select result into output from public.masroufi_sync_ops where user_id=uid and op_id=p_op;
+ if found then return output;end if;
+ if p_kind in ('edit','delete') then
+  if p_data->>'user_id' is distinct from uid::text then raise exception 'wrong account' using errcode='42501';end if;
+  ident:=(p_data->>'id')::uuid;before_row:=coalesce(p_data->'before','{}');after_row:=coalesce(p_data->'after','{}');
+  select * into tx from public.transactions where id=ident and user_id=uid for update;
+  if not found then
+   if p_kind='delete' then output:=jsonb_build_object('id',ident,'deleted',true);
+   else raise exception 'transaction missing' using errcode='40001';end if;
+  else
+   current_row:=to_jsonb(tx);
+   for field,val in select key,value from jsonb_each(before_row) loop
+    if current_row->field is distinct from val and (p_kind='delete' or current_row->field is distinct from after_row->field) then raise exception 'transaction conflict' using errcode='40001';end if;
+   end loop;
+   if p_kind='delete' then
+    delete from public.transactions where id=ident and user_id=uid;output:=jsonb_build_object('id',ident,'deleted',true);
+   else
+    tx:=jsonb_populate_record(tx,after_row);
+    update public.transactions set kind=tx.kind,category=tx.category,amount=tx.amount,entry_date=tx.entry_date,note=tx.note,custom_name=tx.custom_name,icon=tx.icon,wallet_id=tx.wallet_id,recurring_id=tx.recurring_id,receipt=tx.receipt where id=ident and user_id=uid returning * into tx;
+    output:=to_jsonb(tx);
+   end if;
+  end if;
+ elsif p_kind in ('profile','restore') then
+  if p_kind='profile' and p_data->>'user_id' is distinct from uid::text then raise exception 'wrong account' using errcode='42501';end if;
+  select * into profile from public.profiles where user_id=uid for update;
+  if not found then
+   insert into public.profiles(user_id,name,currency,finance_plan) values(uid,coalesce(p_data->'before'->>'name',p_data->'settings'->>'name',''),coalesce(p_data->'before'->>'currency',p_data->'settings'->>'currency','USD'),coalesce(p_data->'before'->'finance_plan','{}')) returning * into profile;
+  end if;
+  if p_kind='profile' then
+   before_row:=coalesce(p_data->'before','{}');after_row:=coalesce(p_data->'after','{}');current_row:=to_jsonb(profile);
+   foreach field in array array['name','currency'] loop
+    if after_row ? field and current_row->field is distinct from before_row->field and current_row->field is distinct from after_row->field then raise exception 'profile conflict' using errcode='40001';end if;
+   end loop;
+   if after_row ? 'name' then profile.name:=after_row->>'name';end if;
+   if after_row ? 'currency' then profile.currency:=after_row->>'currency';end if;
+   if after_row ? 'finance_plan' then profile.finance_plan:=public.masroufi_merge_plan(profile.finance_plan,before_row->'finance_plan',after_row->'finance_plan');end if;
+  else
+   if profile.currency is distinct from p_data->'settings'->>'currency' then raise exception 'currency conflict' using errcode='40001';end if;
+   merged:=coalesce(profile.finance_plan,'{}');restore_plan:=coalesce(p_data->'plan','{}');
+   foreach field in array array['wallets','debts','goals','recurring'] loop
+    arr:=coalesce(merged->field,'[]'::jsonb);
+    for entry in select x from jsonb_array_elements(coalesce(restore_plan->field,'[]'::jsonb)) x loop
+     if not exists(select 1 from jsonb_array_elements(arr) x where x->>'id'=entry->>'id') then arr:=arr||jsonb_build_array(entry);end if;
+    end loop;
+    merged:=jsonb_set(merged,array[field],arr,true);
+   end loop;
+   merged:=jsonb_set(merged,array['budgets'],coalesce(restore_plan->'budgets','{}'::jsonb)||coalesce(merged->'budgets','{}'::jsonb),true);
+   profile.finance_plan:=merged;
+   if profile.name='' then profile.name:=coalesce(p_data->'settings'->>'name','');end if;
+  end if;
+  update public.profiles set name=profile.name,currency=profile.currency,finance_plan=profile.finance_plan where user_id=uid returning * into profile;
+  output:=to_jsonb(profile);
+ else raise exception 'unknown operation' using errcode='22023';end if;
+ insert into public.masroufi_sync_ops(user_id,op_id,result) values(uid,p_op,output);
+ return output;
+end $$;
+revoke all on function public.masroufi_apply_change(uuid,text,jsonb) from public,anon;
+grant execute on function public.masroufi_apply_change(uuid,text,jsonb) to authenticated;
+notify pgrst, 'reload schema';
