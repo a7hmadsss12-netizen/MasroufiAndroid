@@ -29,3 +29,5 @@ assert.equal(restored.pending.length,1);assert.equal(restored.plan.debts.length,
 const current={debts:[{id:'d1',name:'أحمد',amount:100,paid:50,direction:'lent'}]};assert.equal(t.mergeBackupPlan(current,verified.plan).debts[0].paid,50);
 let rejected=false;try{t.validateBackup(bk,'wrong')}catch{rejected=true}assert.ok(rejected);
 console.log('PASS: backup validation, non-destructive recovery, preserved current debt payments, duplicate prevention');
+
+const newer={...restored,pending:[],rows:[{...verified.rows[0],amount:45}]};assert.equal(t.buildRecoverySnapshot(newer,verified).pending[0].data.amount,45);
