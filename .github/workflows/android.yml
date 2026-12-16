@@ -36,6 +36,7 @@ jobs:
         run: node -e 'if(process.env.SUPABASE_URL && process.env.SUPABASE_KEY) require("fs").writeFileSync("www/config.js", "window.MASROUFI_CONFIG="+JSON.stringify({url:process.env.SUPABASE_URL,key:process.env.SUPABASE_KEY})+";\n")'
       - run: npm install --no-audit --no-fund
       - run: node --check www/app.js && node --check www/updates.js
+      - run: node scripts/test-app.cjs
       - name: Generate icon and splash artwork
         run: |
           sudo apt-get update -qq

@@ -1,0 +1,18 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const src=fs.readFileSync('www/app.js','utf8'),end=src.lastIndexOf('(async()=>{if(session&&configured)');
+assert.ok(end>0);
+const tail="globalThis.tests={parseEntryAmount,csvCell,cleanPlan,debtTotals,debtPeople,debtDate,rememberMonth,restoreMonth,stats,archive,setup(){yearView=2026;month='2026-02';rows=[{id:'a',kind:'income',category:'salary',amount:1600,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'b',kind:'expense',category:'more',amount:167,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'c',kind:'charity',category:'heart',amount:625,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'d',kind:'income',category:'salary',amount:100,wallet_id:'second',entry_date:'2026-02-01',created_at:'2026-02-01'}];},getMonth:()=>month,getWallet:()=>activeWallet};})();";
+const store=new Map([['masroufi.session',JSON.stringify({user:{id:'test'}})],['masroufi.lastMonth.test',JSON.stringify('2025-11')]]);
+const root={},stub={addEventListener(){}};
+new Function('document','localStorage','window','globalThis',src.slice(0,end)+tail)({querySelector(){return stub}},{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},{MASROUFI_CONFIG:{}},root);
+const t=root.tests;
+assert.equal(t.getMonth(),'2025-11');assert.equal(t.getWallet(),'main');
+t.rememberMonth('2024-10');assert.equal(t.restoreMonth(),'2024-10');t.rememberMonth('2024-99');assert.equal(t.getMonth(),'2024-10');
+for(const [a,b] of [['١٢٣٫٤٥',123.45],['1,234.50',1234.5],['۱۲۳.۴۵',123.45]])assert.equal(t.parseEntryAmount(a),b);
+for(const a of ['','0','-4','1.234','Infinity'])assert.ok(Number.isNaN(t.parseEntryAmount(a)));
+assert.equal(t.csvCell('=SUM(A1)'),'"\'=SUM(A1)"');assert.equal(t.csvCell('  +1'),'"\'  +1"');assert.equal(t.csvCell('a"b'),'"a""b"');assert.equal(t.csvCell(-25),'"-25"');
+assert.equal(t.debtDate('2026-02-30'),'');assert.equal(t.debtDate('2024-02-29'),'2024-02-29');
+const p=t.cleanPlan({debts:[{id:'1',name:'أحمد',amount:1000,direction:'lent',payments:[{id:'1',date:'2026-01-01',amount:300}]},{id:'2',name:'أحمد',amount:200,direction:'lent',paid:50},{id:'3',name:'ب',amount:100,direction:'owe',paid:100}]});
+assert.equal(t.debtTotals(p.debts).lent,850);assert.equal(t.debtTotals(p.debts).owe,0);assert.equal(t.debtPeople(p.debts)[0].total,1200);assert.equal(p.debts[1].payments[0].date,'');
+t.setup();assert.equal(t.stats().net,808);assert.equal(t.stats().balance,808);assert.ok(t.archive().includes('908 USD'));t.rememberMonth('2024-01');assert.equal(t.stats().balance,808);assert.equal(t.stats().net,0);
+console.log('PASS: wallet scope, month persistence, amount/date validation, CSV escaping, debt history and monthly/cumulative balances');
