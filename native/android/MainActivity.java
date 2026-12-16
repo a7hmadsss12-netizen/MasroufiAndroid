@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     private AppLock lock;
     @Override public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MasroufiLockPlugin.class);
+        registerPlugin(SecureStorePlugin.class);
         super.onCreate(savedInstanceState);
         lock=new AppLock(this,getBridge().getWebView());
         lock.prepare();

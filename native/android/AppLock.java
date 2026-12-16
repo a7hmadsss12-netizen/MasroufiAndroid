@@ -1,5 +1,9 @@
 package com.masroufi.personal;
 import android.app.Activity;
+import androidx.fragment.app.FragmentActivity;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -22,7 +26,20 @@ final class AppLock {
     private final View content;
     private final SharedPreferences prefs;
     private AlertDialog gate,settings;
-    private boolean locked=false;
+    private boolean locked=false,biometricRunning=false;
+    private BiometricPrompt prompt;
+    private boolean bioReady(){return BiometricManager.from(activity).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)==BiometricManager.BIOMETRIC_SUCCESS;}
+    private boolean bioEnabled(){return prefs.getBoolean("biometric",false);}
+    private void authenticateBio(Runnable success){
+        if(biometricRunning||!bioReady()||!(activity instanceof FragmentActivity))return;
+        biometricRunning=true;
+        prompt=new BiometricPrompt((FragmentActivity)activity,ContextCompat.getMainExecutor(activity),new BiometricPrompt.AuthenticationCallback(){
+            @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){biometricRunning=false;prompt=null;if(!activity.isFinishing()&&!activity.isDestroyed())success.run();}
+            @Override public void onAuthenticationError(int code,CharSequence msg){biometricRunning=false;prompt=null;}
+        });
+        prompt.authenticate(new BiometricPrompt.PromptInfo.Builder().setTitle("فتح مصروفي بالبصمة").setSubtitle("استخدم القياسات الحيوية المسجلة على هاتفك").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG).setNegativeButtonText("استخدام الرمز").build());
+    }
+    private void unlock(AlertDialog d){if(gate!=d||!locked)return;locked=false;gate=null;d.dismiss();content.setVisibility(View.VISIBLE);privacy(false);}
     AppLock(Activity activity,View content){
         this.activity=activity;this.content=content;
         prefs=activity.getSharedPreferences("masroufi_app_lock_v1",Context.MODE_PRIVATE);
@@ -38,13 +55,14 @@ final class AppLock {
         if(locked&&enabled())showGate();
         else{content.setVisibility(View.VISIBLE);privacy(false);}
     }
-    void pause(){if(enabled())privacy(true);}
+    void pause(){privacy(true);}
     void stop(){
+        if(prompt!=null){prompt.cancelAuthentication();prompt=null;biometricRunning=false;}
         if(settings!=null){settings.dismiss();settings=null;}
         if(enabled()){locked=true;privacy(true);content.setVisibility(View.INVISIBLE);}
         if(gate!=null){gate.dismiss();gate=null;}
     }
-    void destroy(){if(gate!=null)gate.dismiss();if(settings!=null)settings.dismiss();}
+    void destroy(){if(prompt!=null)prompt.cancelAuthentication();if(gate!=null)gate.dismiss();if(settings!=null)settings.dismiss();}
     private byte[] derive(String value,byte[] salt)throws Exception{
         char[] chars=value.toCharArray();
         PBEKeySpec spec=new PBEKeySpec(chars,salt,ITERATIONS,256);
@@ -93,6 +111,7 @@ final class AppLock {
         LinearLayout box=form();
         TextView info=new TextView(activity);info.setText("أدخل "+(pin()?"رمز PIN":"كلمة المرور")+" لفتح مصروفي.");box.addView(info);
         EditText value=field(box,pin(),pin()?"رمز PIN":"كلمة المرور");
+        if(bioEnabled()&&bioReady()){android.widget.Button bio=new android.widget.Button(activity);bio.setText("فتح بالبصمة");box.addView(bio);bio.setOnClickListener(v->{if(gate!=null){AlertDialog current=gate;authenticateBio(()->unlock(current));}});}
         AlertDialog d=new AlertDialog.Builder(activity).setTitle("مصروفي · التطبيق مقفل").setView(box)
           .setCancelable(false).setPositiveButton("فتح",null).setNegativeButton("خروج",(a,b)->activity.finish()).create();
         gate=d;d.setCanceledOnTouchOutside(false);d.show();
@@ -101,7 +120,7 @@ final class AppLock {
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String error=check(value.getText().toString());value.setText("");
             if(error!=null){value.setError(error);return;}
-            locked=false;gate=null;d.dismiss();content.setVisibility(View.VISIBLE);privacy(false);
+            unlock(d);
         });
     }
     void configure(){
@@ -124,8 +143,12 @@ final class AppLock {
     }
     private void chooseAction(){
         AlertDialog d=new AlertDialog.Builder(activity).setTitle("قفل التطبيق مفعّل")
-          .setItems(new String[]{"تغيير الرمز أو كلمة المرور","إلغاء قفل التطبيق"},(a,i)->{
-            settings=null;if(i==0)chooseType();else{
+          .setItems(new String[]{"تغيير الرمز أو كلمة المرور",bioEnabled()?"إيقاف فتح البصمة":"تفعيل فتح البصمة","إلغاء قفل التطبيق"},(a,i)->{
+            settings=null;if(i==0)chooseType();else if(i==1){
+                if(bioEnabled()){prefs.edit().putBoolean("biometric",false).apply();android.widget.Toast.makeText(activity,"تم إيقاف البصمة",0).show();}
+                else if(!bioReady()){android.widget.Toast.makeText(activity,"سجّل بصمة قوية في إعدادات الهاتف أولاً",1).show();}
+                else authenticateBio(()->{if(!locked&&enabled()){prefs.edit().putBoolean("biometric",true).commit();android.widget.Toast.makeText(activity,"تم تفعيل البصمة",0).show();}});
+            }else{
                 AlertDialog confirm=new AlertDialog.Builder(activity).setTitle("إلغاء القفل؟")
                   .setMessage("لن يُطلب الرمز عند فتح التطبيق على هذا الهاتف.")
                   .setNegativeButton("رجوع",null).setPositiveButton("إلغاء القفل",(x,y)->{
@@ -156,7 +179,7 @@ final class AppLock {
             try{
                 byte[] salt=new byte[32];new SecureRandom().nextBytes(salt);byte[] hash=derive(a,salt);
                 boolean saved=prefs.edit().putBoolean("pin",numeric).putString("salt",Base64.encodeToString(salt,Base64.NO_WRAP))
-                  .putString("verifier",Base64.encodeToString(hash,Base64.NO_WRAP)).remove("failures").remove("retry_after").commit();
+                  .putString("verifier",Base64.encodeToString(hash,Base64.NO_WRAP)).putBoolean("biometric",false).remove("failures").remove("retry_after").commit();
                 Arrays.fill(hash,(byte)0);if(!saved)throw new Exception("save failed");
                 first.setText("");second.setText("");d.dismiss();settings=null;
                 android.widget.Toast.makeText(activity,"تم تفعيل قفل التطبيق",android.widget.Toast.LENGTH_SHORT).show();
