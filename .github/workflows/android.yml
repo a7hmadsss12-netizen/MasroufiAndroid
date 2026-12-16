@@ -48,7 +48,7 @@ jobs:
       - run: npx capacitor-assets generate --android --iconBackgroundColor '#102b29' --splashBackgroundColor '#102b29'
       - name: Set Android release version
         run: |
-          sed -i 's/versionCode 1/versionCode 13/; s/versionName "1.0"/versionName "1.3.6"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 14/; s/versionName "1.0"/versionName "1.3.7"/' android/app/build.gradle
       - run: npx cap sync android
       - name: Install native update notifications
         run: python scripts/install-update-worker.py
