@@ -6,7 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
+  sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test offline sync migration and RLS
+        env:
+          PGPASSWORD: local-ci-only
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f scripts/test-sync.sql
   android:
+    needs: sql
     runs-on: ubuntu-latest
     outputs:
       approved: ${{ steps.approval.outputs.approved }}

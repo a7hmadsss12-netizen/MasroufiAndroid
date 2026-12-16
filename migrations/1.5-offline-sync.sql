@@ -62,7 +62,19 @@ begin
  if uid is null or p_op is null then raise exception 'not authenticated' using errcode='42501';end if;
  perform pg_advisory_xact_lock(hashtextextended(uid::text,0));
  select result into output from public.masroufi_sync_ops where user_id=uid and op_id=p_op;
- if found then return output;end if;
+ if found then
+  if output->>'kind' is distinct from p_kind then raise exception 'operation identifier reused' using errcode='22023';end if;
+  if p_kind='delete' then return jsonb_build_object('id',output->>'id','deleted',true);
+  elsif p_kind='edit' then
+   select * into tx from public.transactions where id=(output->>'id')::uuid and user_id=uid;
+   if not found then raise exception 'transaction missing' using errcode='40001';end if;
+   return to_jsonb(tx);
+  else
+   select * into profile from public.profiles where user_id=uid;
+   if not found then raise exception 'profile missing' using errcode='40001';end if;
+   return to_jsonb(profile);
+  end if;
+ end if;
  if p_kind in ('edit','delete') then
   if p_data->>'user_id' is distinct from uid::text then raise exception 'wrong account' using errcode='42501';end if;
   ident:=(p_data->>'id')::uuid;before_row:=coalesce(p_data->'before','{}');after_row:=coalesce(p_data->'after','{}');
@@ -114,7 +126,7 @@ begin
   update public.profiles set name=profile.name,currency=profile.currency,finance_plan=profile.finance_plan where user_id=uid returning * into profile;
   output:=to_jsonb(profile);
  else raise exception 'unknown operation' using errcode='22023';end if;
- insert into public.masroufi_sync_ops(user_id,op_id,result) values(uid,p_op,output);
+ insert into public.masroufi_sync_ops(user_id,op_id,result) values(uid,p_op,jsonb_build_object('kind',p_kind,'id',case when p_kind in ('edit','delete') then p_data->>'id' else uid::text end));
  return output;
 end $$;
 revoke all on function public.masroufi_apply_change(uuid,text,jsonb) from public,anon;

@@ -1,5 +1,7 @@
 package com.masroufi.personal;
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import androidx.annotation.NonNull;
 import androidx.work.*;
 import org.json.*;
@@ -78,6 +80,9 @@ public class FinanceSyncWorker extends Worker {
             if(!uid.equals(state.optString("uid")))throw new IOException("الحساب تغير");
             JSONArray pending=state.optJSONArray("pending");JSONObject restore=state.optJSONObject("restorePlan");
             if((pending==null||pending.length()==0)&&restore==null)return;
+            ConnectivityManager cm=(ConnectivityManager)c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkCapabilities caps=cm==null?null:cm.getNetworkCapabilities(cm.getActiveNetwork());
+            if(caps==null||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))throw new IOException("بانتظار الاتصال بالإنترنت");
             Client client=new Client(c,auth);
             try{
                 client.refresh();

@@ -76,7 +76,7 @@ create policy own_sync_insert on public.masroufi_sync_ops for insert to authenti
 
 -- Merge changes to distinct plan entries; refuse a conflict on the same entry.
 create or replace function public.masroufi_merge_plan(p_current jsonb,p_before jsonb,p_after jsonb)
-returns jsonb language plpgsql immutable security invoker set search_path='' as $$
+returns jsonb language plpgsql immutable security invoker set search_path='' as $
 declare cur jsonb:=coalesce(p_current,'{}'); bef jsonb:=coalesce(p_before,'{}'); aft jsonb:=coalesce(p_after,'{}');
  field text; ident text; old_item jsonb; new_item jsonb; current_item jsonb; arr jsonb;
 begin
@@ -108,12 +108,12 @@ begin
   cur:=jsonb_set(cur,array[field],arr,true);
  end loop;
  return cur;
-end $$;
+end $;
 revoke all on function public.masroufi_merge_plan(jsonb,jsonb,jsonb) from public,anon;
 grant execute on function public.masroufi_merge_plan(jsonb,jsonb,jsonb) to authenticated;
 
 create or replace function public.masroufi_apply_change(p_op uuid,p_kind text,p_data jsonb)
-returns jsonb language plpgsql security invoker set search_path='' as $$
+returns jsonb language plpgsql security invoker set search_path='' as $
 declare uid uuid:=auth.uid(); output jsonb; current_row jsonb; before_row jsonb; after_row jsonb;
  tx public.transactions%rowtype; profile public.profiles%rowtype; ident uuid; field text; val jsonb;
  merged jsonb; restore_plan jsonb; entry jsonb; arr jsonb;
@@ -121,7 +121,19 @@ begin
  if uid is null or p_op is null then raise exception 'not authenticated' using errcode='42501';end if;
  perform pg_advisory_xact_lock(hashtextextended(uid::text,0));
  select result into output from public.masroufi_sync_ops where user_id=uid and op_id=p_op;
- if found then return output;end if;
+ if found then
+  if output->>'kind' is distinct from p_kind then raise exception 'operation identifier reused' using errcode='22023';end if;
+  if p_kind='delete' then return jsonb_build_object('id',output->>'id','deleted',true);
+  elsif p_kind='edit' then
+   select * into tx from public.transactions where id=(output->>'id')::uuid and user_id=uid;
+   if not found then raise exception 'transaction missing' using errcode='40001';end if;
+   return to_jsonb(tx);
+  else
+   select * into profile from public.profiles where user_id=uid;
+   if not found then raise exception 'profile missing' using errcode='40001';end if;
+   return to_jsonb(profile);
+  end if;
+ end if;
  if p_kind in ('edit','delete') then
   if p_data->>'user_id' is distinct from uid::text then raise exception 'wrong account' using errcode='42501';end if;
   ident:=(p_data->>'id')::uuid;before_row:=coalesce(p_data->'before','{}');after_row:=coalesce(p_data->'after','{}');
@@ -173,9 +185,9 @@ begin
   update public.profiles set name=profile.name,currency=profile.currency,finance_plan=profile.finance_plan where user_id=uid returning * into profile;
   output:=to_jsonb(profile);
  else raise exception 'unknown operation' using errcode='22023';end if;
- insert into public.masroufi_sync_ops(user_id,op_id,result) values(uid,p_op,output);
+ insert into public.masroufi_sync_ops(user_id,op_id,result) values(uid,p_op,jsonb_build_object('kind',p_kind,'id',case when p_kind in ('edit','delete') then p_data->>'id' else uid::text end));
  return output;
-end $$;
+end $;
 revoke all on function public.masroufi_apply_change(uuid,text,jsonb) from public,anon;
 grant execute on function public.masroufi_apply_change(uuid,text,jsonb) to authenticated;
 notify pgrst, 'reload schema';

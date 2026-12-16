@@ -24,6 +24,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 @CapacitorPlugin(name="MasroufiSecure")
 public class SecureStorePlugin extends Plugin {
+    private static final java.util.concurrent.ExecutorService SYNC_EXECUTOR=java.util.concurrent.Executors.newSingleThreadExecutor();
     @PluginMethod public void get(PluginCall call){
         synchronized(SyncVault.LOCK){try{
             String value=SyncVault.read(getContext(),call.getString("key"));JSObject out=new JSObject();
@@ -45,7 +46,7 @@ public class SecureStorePlugin extends Plugin {
         }catch(Exception e){call.reject("تعذر حفظ التخزين المشفر",e);}}
     }
     @PluginMethod public void syncNow(PluginCall call){
-        getBridge().executeOnThread(()->{
+        SYNC_EXECUTOR.execute(()->{
             try{FinanceSyncWorker.sync(getContext(),false);call.resolve();}
             catch(Exception e){call.reject(e.getMessage()==null?"تعذرت المزامنة":e.getMessage());}
         });
