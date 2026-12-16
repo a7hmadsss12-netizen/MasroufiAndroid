@@ -4,6 +4,11 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.ActivityCallback;
+import androidx.activity.result.ActivityResult;
+import android.app.Activity;
+import android.content.Intent;
+import java.io.OutputStream;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.AtomicFile;
@@ -56,6 +61,25 @@ public class SecureStorePlugin extends Plugin {
             byte[] iv=c.getIV();if(iv.length!=12)throw new Exception("invalid IV");
             stream=f.startWrite();stream.write(1);stream.write(iv);stream.write(encrypted);f.finishWrite(stream);stream=null;call.resolve();
         }catch(Exception e){if(f!=null&&stream!=null)f.failWrite(stream);call.reject("تعذر حفظ التخزين المشفر",e);}}
+    }
+    @PluginMethod public void saveBackup(PluginCall call){
+        String name=call.getString("name"),value=call.getString("value");
+        if(name==null||!name.matches("Masroufi-backup-[0-9-]+\\.masroufi")||value==null||value.length()>64*1024*1024){call.reject("ملف النسخة غير صالح");return;}
+        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE,name);
+        startActivityForResult(call,intent,"backupSaved");
+    }
+    @ActivityCallback private void backupSaved(PluginCall call,ActivityResult result){
+        if(call==null)return;
+        JSObject out=new JSObject();
+        if(result.getResultCode()!=Activity.RESULT_OK||result.getData()==null||result.getData().getData()==null){out.put("cancelled",true);call.resolve(out);return;}
+        try(OutputStream stream=getContext().getContentResolver().openOutputStream(result.getData().getData(),"wt")){
+            if(stream==null)throw new Exception("no output stream");
+            stream.write(call.getString("value").getBytes(StandardCharsets.UTF_8));stream.flush();
+        }catch(Exception e){call.reject("تعذر كتابة ملف النسخة",e);return;}
+        out.put("cancelled",false);call.resolve(out);
     }
     @PluginMethod public void remove(PluginCall call){
         synchronized(LOCK){try{file(call.getString("key")).delete();call.resolve();}catch(Exception e){call.reject("تعذر حذف التخزين المحلي",e);}}

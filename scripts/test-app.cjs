@@ -1,7 +1,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const src=fs.readFileSync('www/app.js','utf8'),end=src.lastIndexOf('/* startup */');
 assert.ok(end>0);
-const tail="globalThis.tests={transferDelta,seedTransfers(t){transfers=t},debtCard,debtListOpen,toggleDebtList,seedDebts(p){plan=cleanPlan(p)},parseEntryAmount,csvCell,cleanPlan,debtTotals,debtPeople,debtDate,rememberMonth,restoreMonth,stats,archive,setup(){yearView=2026;month='2026-02';rows=[{id:'a',kind:'income',category:'salary',amount:1600,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'b',kind:'expense',category:'more',amount:167,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'c',kind:'charity',category:'heart',amount:625,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'d',kind:'income',category:'salary',amount:100,wallet_id:'second',entry_date:'2026-02-01',created_at:'2026-02-01'}];},getMonth:()=>month,getWallet:()=>activeWallet};})();";
+const tail="globalThis.tests={mergeBackupPlan,buildRecoverySnapshot,validateBackup,transferDelta,seedTransfers(t){transfers=t},debtCard,debtListOpen,toggleDebtList,seedDebts(p){plan=cleanPlan(p)},parseEntryAmount,csvCell,cleanPlan,debtTotals,debtPeople,debtDate,rememberMonth,restoreMonth,stats,archive,setup(){yearView=2026;month='2026-02';rows=[{id:'a',kind:'income',category:'salary',amount:1600,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'b',kind:'expense',category:'more',amount:167,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'c',kind:'charity',category:'heart',amount:625,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'d',kind:'income',category:'salary',amount:100,wallet_id:'second',entry_date:'2026-02-01',created_at:'2026-02-01'}];},getMonth:()=>month,getWallet:()=>activeWallet};})();";
 const store=new Map([['masroufi.session',JSON.stringify({user:{id:'test'}})],['masroufi.lastMonth.test',JSON.stringify('2025-11')]]);
 const root={},stub={addEventListener(){}};
 new Function('document','localStorage','window','globalThis',src.slice(0,end)+tail)({querySelector(){return stub}},{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},{MASROUFI_CONFIG:{}},root);
@@ -22,3 +22,10 @@ assert.equal(t.debtListOpen(),true);assert.ok(t.debtCard().includes('اسم اخ
 console.log('PASS: debt list visibility, saved state and unchanged totals');
 
 t.seedTransfers([{id:'transfer',from_wallet:'main',to_wallet:'second',amount:50,entry_date:'2026-02-01'}]);assert.equal(t.transferDelta('main'),-50);assert.equal(t.transferDelta('second'),50);assert.equal(t.transferDelta('all'),0);t.rememberMonth('2026-02');assert.equal(t.stats().balance,758);assert.equal(t.stats().net,808);console.log('PASS: transfers change wallet balances but not income/expenses/net');
+
+const uid='test',id='12345678-1234-1234-1234-123456789abc',bk={format:'masroufi-recovery',version:1,uid,settings:{name:'test',currency:'USD'},plan:{debts:[{id:'d1',name:'أحمد',amount:100,paid:20,direction:'lent'}]},rows:[{id,user_id:uid,kind:'expense',category:'more',amount:30,entry_date:'2026-02-01',note:'',created_at:'2026-02-01T00:00:00Z'}],transfers:[]};
+const verified=t.validateBackup(bk,uid);const restored=t.buildRecoverySnapshot(null,verified);
+assert.equal(restored.pending.length,1);assert.equal(restored.plan.debts.length,1);assert.equal(t.buildRecoverySnapshot(restored,verified).pending.length,1);
+const current={debts:[{id:'d1',name:'أحمد',amount:100,paid:50,direction:'lent'}]};assert.equal(t.mergeBackupPlan(current,verified.plan).debts[0].paid,50);
+let rejected=false;try{t.validateBackup(bk,'wrong')}catch{rejected=true}assert.ok(rejected);
+console.log('PASS: backup validation, non-destructive recovery, preserved current debt payments, duplicate prevention');
