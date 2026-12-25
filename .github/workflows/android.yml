@@ -69,10 +69,20 @@ jobs:
       - run: npx capacitor-assets generate --android --iconBackgroundColor '#102b29' --splashBackgroundColor '#102b29'
       - name: Set Android release version
         run: |
-          sed -i 's/versionCode 1/versionCode 20/; s/versionName "1.0"/versionName "1.5.3"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 21/; s/versionName "1.0"/versionName "1.6.0"/' android/app/build.gradle
       - run: npx cap sync android
       - name: Install native update notifications
         run: python scripts/install-update-worker.py
+      - name: Bundle offline Arabic and English receipt recognition data
+        run: |
+          DIR=android/app/src/main/assets/ocr/tessdata
+          mkdir -p "$DIR"
+          for LANG in ara eng; do
+            curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$LANG.traineddata" -o "$DIR/$LANG.traineddata"
+            test "$(wc -c < "$DIR/$LANG.traineddata")" -gt 100000
+          done
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/LICENSE" -o "$DIR/LICENSE"
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/adaptech-cz/Tesseract4Android/4.9.0/LICENSE" -o "$DIR/Tesseract4Android-LICENSE"
       - name: Verify explicit approval
         id: approval
         run: |

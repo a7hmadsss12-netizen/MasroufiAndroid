@@ -21,4 +21,9 @@ root.write(manifest,encoding="utf-8",xml_declaration=True)
 gradle=app/"build.gradle"
 s=gradle.read_text()
 assert "dependencies {" in s
-gradle.write_text(s.replace("dependencies {","dependencies {\n    implementation 'androidx.work:work-runtime:2.10.1'\n    implementation 'androidx.biometric:biometric:1.1.0'\n",1))
+gradle.write_text(s.replace("dependencies {","dependencies {\n    implementation 'androidx.work:work-runtime:2.10.1'\n    implementation 'androidx.biometric:biometric:1.1.0'\n    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'\n",1))
+
+
+root_gradle=Path("android/build.gradle")
+with root_gradle.open("a") as out:
+    out.write("\nallprojects { repositories { maven { url 'https://jitpack.io'; content { includeGroup 'cz.adaptech.tesseract4android' } } } }\n")

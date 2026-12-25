@@ -1,7 +1,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const src=fs.readFileSync('www/app.js','utf8'),end=src.lastIndexOf('/* startup */');
 assert.ok(end>0);
-const tail="globalThis.tests={currencyOptions,currencyUnit,validCurrency,allowedEntryCurrency,currencyBar,viewCurrency,hasLegacyCurrencyData,cash,currencyField,home,account,planPanel,inlineForm,walletBalance,walletBalances,walletBalanceList,otherWalletBalances,recordCurrency,tx,goalSaved,totalBudget,recentAll,buildTxChange,seedMulti(r,tr=[],p={}){activeCurrency=null;settings.currency='USD';rows=r;transfers=tr;plan=cleanPlan(p);activeWallet='main';month='2026-02'},view(c){activeCurrency=c},setWallet(id){activeWallet=id},setCurrency(c){settings.currency=c},overlaySnapshot,mergeBackupPlan,buildRecoverySnapshot,validateBackup,transferDelta,seedTransfers(t){transfers=t},debtCard,debtListOpen,toggleDebtList,seedDebts(p){plan=cleanPlan(p)},parseEntryAmount,csvCell,cleanPlan,debtTotals,debtPeople,debtDate,rememberMonth,restoreMonth,stats,archive,setup(){yearView=2026;month='2026-02';rows=[{id:'a',kind:'income',category:'salary',amount:1600,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'b',kind:'expense',category:'more',amount:167,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'c',kind:'charity',category:'heart',amount:625,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'d',kind:'income',category:'salary',amount:100,wallet_id:'second',entry_date:'2026-02-01',created_at:'2026-02-01'}];},getMonth:()=>month,getWallet:()=>activeWallet};})();";
+const tail="globalThis.tests={parseReceiptText,monthlyInsights,visibleTrash,trashPage,syncPanel,currencyOptions,currencyUnit,validCurrency,allowedEntryCurrency,currencyBar,viewCurrency,hasLegacyCurrencyData,cash,currencyField,home,account,planPanel,inlineForm,walletBalance,walletBalances,walletBalanceList,otherWalletBalances,recordCurrency,tx,goalSaved,totalBudget,recentAll,buildTxChange,seedMulti(r,tr=[],p={}){activeCurrency=null;settings.currency='USD';rows=r;transfers=tr;plan=cleanPlan(p);activeWallet='main';month='2026-02'},view(c){activeCurrency=c},setWallet(id){activeWallet=id},setCurrency(c){settings.currency=c},overlaySnapshot,mergeBackupPlan,buildRecoverySnapshot,validateBackup,transferDelta,seedTransfers(t){transfers=t},debtCard,debtListOpen,toggleDebtList,seedDebts(p){plan=cleanPlan(p)},parseEntryAmount,csvCell,cleanPlan,debtTotals,debtPeople,debtDate,rememberMonth,restoreMonth,stats,archive,setup(){yearView=2026;month='2026-02';rows=[{id:'a',kind:'income',category:'salary',amount:1600,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'b',kind:'expense',category:'more',amount:167,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'c',kind:'charity',category:'heart',amount:625,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'d',kind:'income',category:'salary',amount:100,wallet_id:'second',entry_date:'2026-02-01',created_at:'2026-02-01'}];},getMonth:()=>month,getWallet:()=>activeWallet};})();";
 const store=new Map([['masroufi.session',JSON.stringify({user:{id:'test'}})],['masroufi.lastMonth.test',JSON.stringify('2025-11')]]);
 const root={},stub={addEventListener(){}};
 new Function('document','localStorage','window','globalThis',src.slice(0,end)+tail)({querySelector(){return stub}},{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},{MASROUFI_CONFIG:{}},root);
@@ -97,3 +97,24 @@ assert.ok(!t.currencyField().includes('value="SYP"'));assert.ok(t.inlineForm(txR
 assert.equal(t.walletBalance('main','SYP'),1234);assert.equal(t.walletBalance('main','SYP_NEW'),12);
 t.seedMulti([]);t.setCurrency('SYP');assert.equal(t.viewCurrency(),'SYP_NEW');assert.deepEqual(t.walletBalances('main'),[{currency:'SYP_NEW',amount:0}]);
 console.log('PASS: retired legacy currency hidden from new entries, historical records and backups preserved');
+
+const report=t.monthlyInsights([
+ {entry_date:'2026-02-01',kind:'expense',category:'food',amount:40},
+ {entry_date:'2026-02-04',kind:'expense',category:'transport',amount:10},
+ {entry_date:'2026-02-05',kind:'income',category:'salary',amount:100},
+ {entry_date:'2026-02-05',kind:'income',category:'opening',amount:500},
+ {entry_date:'2026-02-05',kind:'charity',category:'heart',amount:10},
+ {entry_date:'2026-01-05',kind:'expense',category:'food',amount:25}
+],'2026-02','2026-02-10');
+assert.equal(report.change,100);assert.equal(report.average,5);assert.equal(report.top.amount,40);assert.equal(report.savings,40);
+assert.equal(t.monthlyInsights([],'2026-03','2026-02-10').average,null);
+assert.deepEqual(t.parseReceiptText('متجر النور\n١٤/٠٢/٢٠٢٦\nالمجموع الفرعي ١٠٠\nالإجمالي ١٢٣٬٤٥٦٫٥٠'),{amount:123456.5,date:'2026-02-14',merchant:'متجر النور'});
+assert.deepEqual(t.parseReceiptText('Market name\n2026-02-14\nSubtotal 15.50\nGrand total 17.25'),{amount:17.25,date:'2026-02-14',merchant:'Market name'});
+assert.equal(t.parseReceiptText('Tax 10\nSubtotal 100').amount,null);
+const row={id:'trash-1',kind:'expense',amount:456,currency:'SYP_NEW',entry_date:'2026-02-10',user_id:'test'};
+const trashState={uid:'test',rows:[row],settings:{currency:'USD'},plan:{},trashReady:true,trash:[],transfers:[],pending:[{kind:'trash_transaction',op_id:'delete-1',data:{id:row.id,user_id:'test',deleted_at:new Date().toISOString()}}]};
+let trashView=t.overlaySnapshot(trashState);assert.equal(trashView.rows.length,0);assert.equal(trashView.trash[0].payload.amount,456);assert.equal(trashView.trash[0].payload.currency,'SYP_NEW');assert.equal(trashView.trash[0].local_pending,true);
+const deleted={...trashView.trash[0],local_pending:false};trashView=t.overlaySnapshot( {...trashState,rows:[],trash:[deleted],pending:[{kind:'restore_transaction',data:{id:row.id,delete_op:'delete-1'}}]});assert.equal(trashView.rows.length,0);assert.equal(trashView.trash[0].restore_pending,true);
+assert.equal(t.visibleTrash([{...deleted,deleted_at:'2000-01-01'}]).length,0);
+assert.ok(t.account().includes('حالة المزامنة'));assert.ok(t.account().includes('سلة المحذوفات'));
+console.log('PASS: monthly insights, Arabic and English receipt parsing, trash overlay, expiry, and status UI');

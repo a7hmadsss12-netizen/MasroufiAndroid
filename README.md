@@ -85,3 +85,13 @@ Actions → Build Masroufi Android APK → Run workflow. بعد نجاح الب�
 
 ## 1.5.3
 إخفاء الليرة السورية القديمة من خيارات التسجيل الجديدة وعرض الحسابات عند عدم وجود سجلات تاريخية بهذه العملة. تبقى السجلات والأرصدة والديون والنسخ الاحتياطية القديمة في عملتها الأصلية وتظهر عند وجودها، لتجنب فقد البيانات أو تغيير قيمها. لا تعديل على قاعدة البيانات ولا تحويل تلقائي.
+
+## 1.6.0 (not yet approved for publication)
+
+- Reports: monthly expenses versus previous month, most-spent category, daily average and savings percentage, scoped to the chosen currency and wallet. Opening balances and transfers are not income.
+- Receipts: optional offline Arabic/English recognition with Tesseract4Android 4.9.0 and tessdata_fast 4.1.0. The user reviews suggestions before saving; no OCR image or recognized text is sent to an OCR service. The attached receipt uses the existing encrypted local queue and account cloud storage. Recognition may be imperfect, especially for ambiguous totals or dates.
+- Sync monitor: account page displays connectivity, last confirmed sync, outstanding changes and an explicit retry.
+- Recycle bin: existing transaction delete RPCs save a private copy before deleting the live row; recovery restores the original ID, amount, currency, and receipt. New clients use a distinct operation type so an old database refuses rather than silently deleting. Deleted items remain restorable for 30 days from confirmed server deletion. Expired rows are hidden and purged on subsequent account mutations; no scheduled cleanup is implied. Previously permanently deleted records cannot be recovered by this feature. Restore waits for confirmed deletion and then confirmed server restoration.
+- Old SYP is retired from new transactions and transfers; historical SYP remains independently visible when it has existing data. No currency is converted and no historical balances are changed.
+
+**Before publication:** confirm current users' pending changes have synced, make a fresh protected database backup (including the current 1.5.2 schema and sync operation table), and run `migrations/1.6.0-trash.sql` on Supabase SQL Editor. It creates the isolated recycle-bin table and replaces the existing sync RPC without migrating or modifying live financial rows; do not rerun the 1.5.2 migration after 1.6.0. Verify SQL integration tests, a signed Android build, installation over the current signed APK, offline add/delete/reconnect and receipt scanning on-device before approving release. Do not delete or reset the existing app to install.

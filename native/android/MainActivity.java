@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         FinanceSyncWorker.foreground=true;
         registerPlugin(MasroufiLockPlugin.class);
         registerPlugin(SecureStorePlugin.class);
+        registerPlugin(ReceiptOcrPlugin.class);
         super.onCreate(savedInstanceState);
         lock=new AppLock(this,getBridge().getWebView());
         lock.prepare();
@@ -42,3 +43,4 @@ public class MainActivity extends BridgeActivity {
         if(requestCode==NOTIFY_PERMISSION)checkUpdates();
     }
 }
+
