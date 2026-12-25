@@ -71,10 +71,11 @@ public class FinanceSyncWorker extends Worker {
     static JSONArray replace(JSONArray rows,String id,JSONObject row)throws Exception{
         JSONArray result=new JSONArray();if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject old=rows.getJSONObject(i);if(!id.equals(old.optString("id")))result.put(old);}if(row!=null)result.put(row);return result;
     }
-    static JSONArray replaceTrash(JSONArray rows,String id,JSONObject row)throws Exception{
-        JSONArray result=new JSONArray();if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject old=rows.getJSONObject(i);if(!id.equals(old.optString("transaction_id")))result.put(old);}if(row!=null)result.put(row);return result;
+    static String timestamp(){
+        java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",java.util.Locale.US);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return f.format(new java.util.Date());
     }
-    static String timestamp(){return new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",java.util.Locale.US){{setTimeZone(java.util.TimeZone.getTimeZone("UTC"));}}.format(new java.util.Date());}
     static void sync(Context c,boolean background)throws Exception{
         synchronized(SyncVault.LOCK){
             if(background&&foreground)return;
@@ -106,15 +107,7 @@ public class FinanceSyncWorker extends Worker {
                         JSONObject result=client.mutate(kind,item);
                         if("profile".equals(kind))state.put("settings",result).put("plan",result.getJSONObject("finance_plan"));
                         else if("edit".equals(kind))state.put("rows",replace(state.optJSONArray("rows"),result.getString("id"),result));
-                        else if("delete".equals(kind)||"trash_transaction".equals(kind)){
-                            JSONObject deleted=result.optJSONObject("trash");
-                            if(data.optBoolean("require_trash")&&deleted==null)throw new IOException("لم يؤكد الخادم حفظ نسخة المحذوفات");
-                            state.put("rows",replace(state.optJSONArray("rows"),data.getString("id"),null));
-                            state.put("trash",replaceTrash(state.optJSONArray("trash"),data.getString("id"),deleted));
-                        }else if("restore_transaction".equals(kind)){
-                            state.put("rows",replace(state.optJSONArray("rows"),data.getString("id"),result));
-                            state.put("trash",replaceTrash(state.optJSONArray("trash"),data.getString("id"),null));
-                        }
+                        else if("delete".equals(kind))state.put("rows",replace(state.optJSONArray("rows"),data.getString("id"),null));
                         else throw new IOException("نوع عملية غير معروف");
                     }
                     pending.remove(0);state.put("pending",pending).put("sync_error","");save(c,key,state);
