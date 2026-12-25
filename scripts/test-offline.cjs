@@ -10,12 +10,12 @@ function instance(){const root={},stub={addEventListener(){}};new Function('docu
 (async()=>{
 let t=instance();await t.initializeSecureSession();assert.ok(vault.has('session'));assert.ok(!store.has('masroufi.session'));
 await t.commitSnapshot({uid:'test',rows:[],settings:{currency:'USD',name:'test'},plan:{wallets:[{id:'main',name:'main'},{id:'other',name:'other'}]},transfers:[],transferReady:true,pending:[]});
-const d={id:'offline-1',user_id:'test',kind:'expense',category:'more',amount:25,entry_date:'2026-12-16',wallet_id:'main',created_at:'2026-12-16T00:00:00Z'};
+const d={id:'offline-1',user_id:'test',kind:'expense',category:'more',amount:25,currency:'SYP_NEW',entry_date:'2026-12-16',wallet_id:'main',created_at:'2026-12-16T00:00:00Z'};
 await t.addQueued('transaction',d);assert.equal(t.pendingIds().size,1);assert.equal(t.getRows().length,1);assert.equal(remote.size,0);
-t=instance();await t.initializeSecureSession();await t.readSnapshot();assert.equal(t.pendingIds().size,1);assert.equal(t.getRows()[0].amount,25);
+t=instance();await t.initializeSecureSession();await t.readSnapshot();assert.equal(t.pendingIds().size,1);assert.equal(t.getRows()[0].amount,25);assert.equal(t.getRows()[0].currency,'SYP_NEW');
 network=true;loseResponse=true;let failed=false;try{await t.flushPending()}catch{failed=true}assert.ok(failed);assert.equal(remote.size,1);assert.equal(t.pendingIds().size,1);
 await t.flushPending();assert.equal(postCount,2);assert.equal(remote.size,1);assert.equal(t.pendingIds().size,0);assert.equal(t.getRows().length,1);
-network=false;await t.addQueued('transfer',{id:'tr1',user_id:'test',from_wallet:'main',to_wallet:'other',amount:50,entry_date:'2026-12-16',created_at:'2026-12-16T00:00:00Z'});assert.equal(t.transferDelta('main'),-50);assert.equal(t.transferDelta('other'),50);assert.equal(t.transferDelta('all'),0);
-network=true;await t.flushPending();assert.equal(t.pendingIds().size,0);assert.equal(t.getTransfers().length,1);assert.equal(remote.size,2);
+network=false;await t.addQueued('transfer',{id:'tr1',user_id:'test',from_wallet:'main',to_wallet:'other',amount:50,currency:'USD',entry_date:'2026-12-16',created_at:'2026-12-16T00:00:00Z'});assert.equal(t.transferDelta('main'),-50);assert.equal(t.transferDelta('other'),50);assert.equal(t.transferDelta('all'),0);
+network=true;await t.flushPending();assert.equal(t.pendingIds().size,0);assert.equal(t.getTransfers().length,1);assert.equal(t.getTransfers()[0].currency,'USD');assert.equal(remote.size,2);
 console.log('PASS: encrypted-storage interface, offline restart, lost response after commit, deduplicated retry and transfer sync');
 })().catch(e=>{console.error(e);process.exitCode=1});
