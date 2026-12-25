@@ -1,7 +1,7 @@
 create table if not exists public.profiles (
  user_id uuid primary key references auth.users(id) on delete cascade,
  name text not null default '' check (char_length(name)<=80),
- currency text not null default 'USD' check (currency in ('USD','SYP','TRY','EUR','SAR','QAR','AED','JOD','EGP'))
+ currency text not null default 'USD' check (currency in ('USD','SYP','SYP_NEW','TRY','EUR','SAR','QAR','AED','JOD','EGP'))
 );
 create table if not exists public.transactions (
  id uuid primary key default gen_random_uuid(),
@@ -191,3 +191,12 @@ end $$;
 revoke all on function public.masroufi_apply_change(uuid,text,jsonb) from public,anon;
 grant execute on function public.masroufi_apply_change(uuid,text,jsonb) to authenticated;
 notify pgrst, 'reload schema';
+
+-- Masroufi 1.5.1: add a separate internal identifier for the new Syrian pound.
+-- No balances, existing currency codes, or transaction amounts are modified.
+begin;
+alter table public.profiles drop constraint if exists profiles_currency_check;
+alter table public.profiles add constraint profiles_currency_check
+  check (currency in ('USD','SYP','SYP_NEW','TRY','EUR','SAR','QAR','AED','JOD','EGP'));
+notify pgrst, 'reload schema';
+commit;

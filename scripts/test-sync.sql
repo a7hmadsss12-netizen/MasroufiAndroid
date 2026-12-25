@@ -32,3 +32,28 @@ do $$begin if exists(select 1 from public.transactions) then raise exception 'de
 select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',false);
 do $$begin if exists(select 1 from public.masroufi_sync_ops) or exists(select 1 from public.profiles) then raise exception 'RLS failed';end if;end$$;
 reset role;
+-- Exercise the standalone 1.5.1 upgrade on a profile with the previous constraint.
+alter table public.profiles drop constraint profiles_currency_check;
+alter table public.profiles add constraint profiles_currency_check
+ check (currency in ('USD','SYP','TRY','EUR','SAR','QAR','AED','JOD','EGP'));
+update public.profiles set currency='SYP' where user_id='11111111-1111-4111-8111-111111111111';
+insert into public.transactions(id,user_id,kind,category,amount,entry_date) values
+ ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','11111111-1111-4111-8111-111111111111','expense','more',12345,'2026-12-16');
+\i migrations/1.5.1-syrian-pound.sql
+\i migrations/1.5.1-syrian-pound.sql
+do $$begin
+ if (select currency from public.profiles where user_id='11111111-1111-4111-8111-111111111111') is distinct from 'SYP' then raise exception 'old currency changed';end if;
+ if (select amount from public.transactions where id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb') is distinct from 12345::numeric then raise exception 'existing amount changed';end if;
+end$$;
+set role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
+select public.masroufi_apply_change('00000000-0000-4000-8000-000000000006','profile','{"user_id":"11111111-1111-4111-8111-111111111111","before":{"currency":"SYP"},"after":{"currency":"SYP_NEW"}}');
+do $$begin
+ if (select currency from public.profiles where user_id=auth.uid()) is distinct from 'SYP_NEW' then raise exception 'new currency sync failed';end if;
+ if (select amount from public.transactions where id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb') is distinct from 12345::numeric then raise exception 'amount changed by currency setting';end if;
+ begin
+ update public.profiles set currency='UNKNOWN' where user_id=auth.uid();
+ raise exception 'invalid currency accepted';
+ exception when check_violation then null;end;
+end$$;
+reset role;

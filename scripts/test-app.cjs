@@ -1,7 +1,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const src=fs.readFileSync('www/app.js','utf8'),end=src.lastIndexOf('/* startup */');
 assert.ok(end>0);
-const tail="globalThis.tests={overlaySnapshot,mergeBackupPlan,buildRecoverySnapshot,validateBackup,transferDelta,seedTransfers(t){transfers=t},debtCard,debtListOpen,toggleDebtList,seedDebts(p){plan=cleanPlan(p)},parseEntryAmount,csvCell,cleanPlan,debtTotals,debtPeople,debtDate,rememberMonth,restoreMonth,stats,archive,setup(){yearView=2026;month='2026-02';rows=[{id:'a',kind:'income',category:'salary',amount:1600,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'b',kind:'expense',category:'more',amount:167,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'c',kind:'charity',category:'heart',amount:625,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'d',kind:'income',category:'salary',amount:100,wallet_id:'second',entry_date:'2026-02-01',created_at:'2026-02-01'}];},getMonth:()=>month,getWallet:()=>activeWallet};})();";
+const tail="globalThis.tests={currencyOptions,currencyUnit,validCurrency,currencyChangeWarning,cash,setCurrency(c){settings.currency=c},overlaySnapshot,mergeBackupPlan,buildRecoverySnapshot,validateBackup,transferDelta,seedTransfers(t){transfers=t},debtCard,debtListOpen,toggleDebtList,seedDebts(p){plan=cleanPlan(p)},parseEntryAmount,csvCell,cleanPlan,debtTotals,debtPeople,debtDate,rememberMonth,restoreMonth,stats,archive,setup(){yearView=2026;month='2026-02';rows=[{id:'a',kind:'income',category:'salary',amount:1600,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'b',kind:'expense',category:'more',amount:167,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'c',kind:'charity',category:'heart',amount:625,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'d',kind:'income',category:'salary',amount:100,wallet_id:'second',entry_date:'2026-02-01',created_at:'2026-02-01'}];},getMonth:()=>month,getWallet:()=>activeWallet};})();";
 const store=new Map([['masroufi.session',JSON.stringify({user:{id:'test'}})],['masroufi.lastMonth.test',JSON.stringify('2025-11')]]);
 const root={},stub={addEventListener(){}};
 new Function('document','localStorage','window','globalThis',src.slice(0,end)+tail)({querySelector(){return stub}},{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},{MASROUFI_CONFIG:{}},root);
@@ -35,3 +35,18 @@ const newer={...restored,pending:[],rows:[{...verified.rows[0],amount:45}]};asse
 const state={rows:[{id:'a',amount:30}],transfers:[],settings:{currency:'USD',name:'A'},plan:{},pending:[{kind:'transaction',data:{id:'b',amount:10}},{kind:'edit',data:{id:'a',after:{amount:50}}},{kind:'edit',data:{id:'b',after:{amount:20}}},{kind:'delete',data:{id:'a'}},{kind:'profile',data:{after:{name:'B',finance_plan:{debts:[{id:'d',name:'دين',amount:20,direction:'owe'}]}}}}]};
 let view=t.overlaySnapshot(state);assert.equal(view.rows.length,1);assert.equal(view.rows[0].id,'b');assert.equal(view.rows[0].amount,20);assert.equal(view.settings.name,'B');assert.equal(view.plan.debts.length,1);
 console.log('PASS: offline add, edit, delete and profile overlay in operation order');
+
+assert.ok(t.validCurrency('SYP_NEW'));assert.ok(t.validCurrency('SYP'));assert.ok(!t.validCurrency('UNKNOWN'));assert.ok(!t.validCurrency('toString'));
+assert.ok(t.currencyOptions('SYP_NEW').includes('value="SYP_NEW" selected>الليرة السورية الجديدة'));
+assert.ok(t.currencyOptions('SYP').includes('value="SYP" selected>الليرة السورية القديمة'));
+assert.equal(t.currencyChangeWarning('SYP','SYP',true),'');assert.equal(t.currencyChangeWarning('SYP','SYP_NEW',false),'');
+assert.ok(t.currencyChangeWarning('SYP','SYP_NEW',true).includes('دون تحويل الأرقام'));
+t.setCurrency('SYP');assert.equal(t.cash(123.45),'123.45 ل.س قديمة');
+t.setCurrency('SYP_NEW');assert.equal(t.cash(123.45),'123.45 ل.س جديدة');
+assert.equal(t.validateBackup({...bk,settings:{...bk.settings,currency:'SYP_NEW'}},uid).settings.currency,'SYP_NEW');
+assert.equal(t.validateBackup({...bk,settings:{...bk.settings,currency:'SYP'}},uid).settings.currency,'SYP');
+assert.throws(()=>t.validateBackup({...bk,settings:{...bk.settings,currency:'UNKNOWN'}},uid));
+assert.equal(t.buildRecoverySnapshot(null,t.validateBackup({...bk,settings:{...bk.settings,currency:'SYP_NEW'}},uid)).settings.currency,'SYP_NEW');
+assert.equal(t.overlaySnapshot({...state,pending:[{kind:'profile',data:{after:{currency:'SYP_NEW'}}}]}).settings.currency,'SYP_NEW');
+assert.equal(t.overlaySnapshot({...state,pending:[{kind:'profile',data:{after:{currency:'SYP_NEW'}}}]}).rows[0].amount,30);
+console.log('PASS: old/new Syrian pound labels, explicit warning, encrypted recovery currency and offline settings without changing amounts');
