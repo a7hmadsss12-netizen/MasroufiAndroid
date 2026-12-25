@@ -1,7 +1,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const src=fs.readFileSync('www/app.js','utf8'),end=src.lastIndexOf('/* startup */');
 assert.ok(end>0);
-const tail="globalThis.tests={currencyOptions,currencyUnit,validCurrency,cash,currencyField,home,account,planPanel,inlineForm,walletBalance,walletBalances,walletBalanceList,otherWalletBalances,recordCurrency,tx,goalSaved,totalBudget,recentAll,buildTxChange,seedMulti(r,tr=[],p={}){activeCurrency=null;settings.currency='USD';rows=r;transfers=tr;plan=cleanPlan(p);activeWallet='main';month='2026-02'},view(c){activeCurrency=c},setWallet(id){activeWallet=id},setCurrency(c){settings.currency=c},overlaySnapshot,mergeBackupPlan,buildRecoverySnapshot,validateBackup,transferDelta,seedTransfers(t){transfers=t},debtCard,debtListOpen,toggleDebtList,seedDebts(p){plan=cleanPlan(p)},parseEntryAmount,csvCell,cleanPlan,debtTotals,debtPeople,debtDate,rememberMonth,restoreMonth,stats,archive,setup(){yearView=2026;month='2026-02';rows=[{id:'a',kind:'income',category:'salary',amount:1600,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'b',kind:'expense',category:'more',amount:167,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'c',kind:'charity',category:'heart',amount:625,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'d',kind:'income',category:'salary',amount:100,wallet_id:'second',entry_date:'2026-02-01',created_at:'2026-02-01'}];},getMonth:()=>month,getWallet:()=>activeWallet};})();";
+const tail="globalThis.tests={currencyOptions,currencyUnit,validCurrency,allowedEntryCurrency,currencyBar,viewCurrency,hasLegacyCurrencyData,cash,currencyField,home,account,planPanel,inlineForm,walletBalance,walletBalances,walletBalanceList,otherWalletBalances,recordCurrency,tx,goalSaved,totalBudget,recentAll,buildTxChange,seedMulti(r,tr=[],p={}){activeCurrency=null;settings.currency='USD';rows=r;transfers=tr;plan=cleanPlan(p);activeWallet='main';month='2026-02'},view(c){activeCurrency=c},setWallet(id){activeWallet=id},setCurrency(c){settings.currency=c},overlaySnapshot,mergeBackupPlan,buildRecoverySnapshot,validateBackup,transferDelta,seedTransfers(t){transfers=t},debtCard,debtListOpen,toggleDebtList,seedDebts(p){plan=cleanPlan(p)},parseEntryAmount,csvCell,cleanPlan,debtTotals,debtPeople,debtDate,rememberMonth,restoreMonth,stats,archive,setup(){yearView=2026;month='2026-02';rows=[{id:'a',kind:'income',category:'salary',amount:1600,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'b',kind:'expense',category:'more',amount:167,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'c',kind:'charity',category:'heart',amount:625,wallet_id:'main',entry_date:'2026-02-01',created_at:'2026-02-01'},{id:'d',kind:'income',category:'salary',amount:100,wallet_id:'second',entry_date:'2026-02-01',created_at:'2026-02-01'}];},getMonth:()=>month,getWallet:()=>activeWallet};})();";
 const store=new Map([['masroufi.session',JSON.stringify({user:{id:'test'}})],['masroufi.lastMonth.test',JSON.stringify('2025-11')]]);
 const root={},stub={addEventListener(){}};
 new Function('document','localStorage','window','globalThis',src.slice(0,end)+tail)({querySelector(){return stub}},{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},{MASROUFI_CONFIG:{}},root);
@@ -38,8 +38,8 @@ console.log('PASS: offline add, edit, delete and profile overlay in operation or
 
 assert.ok(t.validCurrency('SYP_NEW'));assert.ok(t.validCurrency('SYP'));assert.ok(!t.validCurrency('UNKNOWN'));assert.ok(!t.validCurrency('toString'));
 assert.ok(t.currencyOptions('SYP_NEW').includes('value="SYP_NEW" selected>الليرة السورية الجديدة'));
-assert.ok(t.currencyOptions('SYP').includes('value="SYP" selected>الليرة السورية القديمة'));
-t.setCurrency('SYP');assert.equal(t.cash(123.45),'123.45 ل.س قديمة');
+assert.ok(t.currencyOptions('SYP',true).includes('value="SYP" selected>الليرة السورية القديمة'));
+t.setCurrency('SYP');assert.equal(t.cash(123.45,'SYP'),'123.45 ل.س قديمة');
 t.setCurrency('SYP_NEW');assert.equal(t.cash(123.45),'123.45 ل.س جديدة');
 assert.equal(t.validateBackup({...bk,settings:{...bk.settings,currency:'SYP_NEW'}},uid).settings.currency,'SYP_NEW');
 assert.equal(t.validateBackup({...bk,settings:{...bk.settings,currency:'SYP'}},uid).settings.currency,'SYP');
@@ -84,3 +84,16 @@ assert.ok(t.currencyField('SYP_NEW').includes('value="SYP_NEW" selected'));
 assert.ok(t.inlineForm(mixed[2]).includes('value="SYP_NEW" selected'));
 assert.ok(!t.account().includes('select name="currency"'));
 console.log('PASS: generated dashboard, wallet cards, currency selector and edit form');
+
+t.seedMulti([txRow('modern','income',500,'SYP_NEW')]);
+assert.ok(!t.currencyField().includes('value="SYP"'));
+assert.ok(!t.currencyBar().includes('value="SYP"'));
+assert.ok(t.currencyField('SYP').includes('value="SYP_NEW" selected'));
+assert.ok(!t.allowedEntryCurrency('SYP'));assert.ok(t.allowedEntryCurrency('SYP',true));
+t.setCurrency('SYP');assert.equal(t.viewCurrency(),'SYP_NEW');assert.equal(t.walletBalance('main','SYP_NEW'),500);
+t.seedMulti([txRow('historic','income',1234,'SYP'),txRow('current','income',12,'SYP_NEW')]);
+assert.ok(t.hasLegacyCurrencyData());assert.ok(t.currencyBar().includes('value="SYP"'));
+assert.ok(!t.currencyField().includes('value="SYP"'));assert.ok(t.inlineForm(txRow('historic','income',1234,'SYP')).includes('value="SYP" selected'));
+assert.equal(t.walletBalance('main','SYP'),1234);assert.equal(t.walletBalance('main','SYP_NEW'),12);
+t.seedMulti([]);t.setCurrency('SYP');assert.equal(t.viewCurrency(),'SYP_NEW');assert.deepEqual(t.walletBalances('main'),[{currency:'SYP_NEW',amount:0}]);
+console.log('PASS: retired legacy currency hidden from new entries, historical records and backups preserved');
